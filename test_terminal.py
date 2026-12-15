@@ -1,5 +1,5 @@
 """Run the piped installer in a PTY without credentials, network or system changes."""
-import hashlib
+import hashlib, hmac, time, base64, json
 from pathlib import Path
 import tempfile
 import pexpect
@@ -22,6 +22,28 @@ echo TEST_OK
     source = source.replace('config=/etc/vps-manager.conf','config='+d+'/missing')
     source = source.replace('digest='+source.split('digest=')[1].splitlines()[0],
                             'digest='+hashlib.sha256(fixture.read_bytes()).hexdigest())
+    source = source.replace('export PATH=/usr/sbin:/usr/bin:/sbin:/bin','')
+    source = source.replace('/etc/vps-manager-mfa',d+'/auth').replace('/usr/local/lib/vps-manager/mfa.py',d+'/none')
+    source = source.replace('if os.geteuid()!=0:', 'if False:').replace(' or st.st_uid or ', ' or False or ')
+    def make_code(seed,step):
+        mac=hmac.new(base64.b32decode(seed),step.to_bytes(8,'big'),hashlib.sha1).digest()
+        off=mac[-1]&15
+        return '%06d'%((int.from_bytes(mac[off:off+4],'big')&0x7fffffff)%1000000)
+    def enroll(child):
+        import shutil
+        # Only the temporary fixture owns this state.
+        child.expect('一次性显示设置密钥 ([A-Z2-7]{32})')
+        seed=child.match.group(1)
+        child.expect_exact('新 6 位码')
+        assert child.waitnoecho(timeout=1)
+        current=int(time.time())//30
+        if int(time.time())%30>=29:
+            time.sleep(1.05)
+            current=int(time.time())//30
+        child.sendline(make_code(seed,current))
+        child.expect_exact('动态码验证通过')
+        assert (root/'auth/state.json').stat().st_mode & 0o777 == 0o600
+        shutil.rmtree(root/'auth')
     mock = root / 'curl'
     mock.write_text('''#!/bin/bash
 set -eu
@@ -51,6 +73,7 @@ exit 1
             child.expect_exact(prompt)
             assert child.waitnoecho(timeout=1)
             child.sendline(value)
+            if prompt=='下载令牌':enroll(child)
         child.expect_exact('node? ')
         assert 'github_pat_' not in child.before
         child.sendline('demo')
@@ -63,6 +86,7 @@ exit 1
         child = pexpect.spawn('/bin/bash',['-c',f'export PATH={d}:$PATH FAIL_STAGE={code}; cat {d}/entry | bash'],encoding='utf-8',timeout=5)
         child.expect_exact('下载令牌')
         child.sendline('github_pat_dummy')
+        enroll(child)
         child.expect_exact(expected)
         assert 'github_pat_' not in child.before
         child.expect(pexpect.EOF)
@@ -74,6 +98,7 @@ exit 1
     child.expect_exact('下载令牌')
     assert child.waitnoecho(timeout=1)
     child.sendline('github_pat_dummy')
+    enroll(child)
     child.expect_exact('UPDATE_OK')
     assert 'github_pat_' not in child.before
     child.expect(pexpect.EOF)

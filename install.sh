@@ -2,9 +2,9 @@
 set +x
 set -euo pipefail
 umask 077
-version=3.3
-asset=887421524
-digest=7293c1856227fc23c20a45109007bc1546991c79b860d2ba46b55f42fa1aaa7e
+version=3.4
+asset=887467153
+digest=0108f3cc25ccd634d9e5afdb31600ad96b91b2a8a0faa6fc8c8b7bc174b2ed5c
 mode=${1:-install}
 case "$mode" in
   --version) echo "$version"; exit 0 ;;
@@ -209,7 +209,7 @@ if ! redirect=$(github_request -H 'Accept: application/octet-stream' -w '%{redir
   identity=$(probe user)
   access=$(probe "$repo")
   contents=$(probe "$repo/contents/README.md")
-  release=$(probe "$repo/releases/tags/v3.3")
+  release=$(probe "$repo/releases/tags/v3.4")
   echo "诊断：身份=$identity 私有仓库=$access 文件=$contents 发布=$release"
   if [[ $identity == 401 || $access == 401 ]]; then
     echo '令牌无效、过期或已撤销。请核对新令牌。'
@@ -218,7 +218,7 @@ if ! redirect=$(github_request -H 'Accept: application/octet-stream' -w '%{redir
   elif [[ $access == 200 && $contents != 200 && $release != 200 ]]; then
     echo '可访问仓库，但读取文件和发布包失败。检查 Contents: Read-only 及 API 限流。'
   elif [[ $release == 200 ]]; then
-    echo '可访问发布页，附件下载失败。请改用浏览器下载私有 Release v3.3 的 install.sh。'
+    echo '可访问发布页，附件下载失败。请改用浏览器下载私有 Release v3.4 的 install.sh。'
   else
     echo '请检查网络、GitHub 访问限制和发布页。'
   fi

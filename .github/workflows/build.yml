@@ -13,7 +13,7 @@ jobs:
           bash -n install.sh
           python3 -m pip install --quiet pexpect==4.9.0
           python3 test_terminal.py
-          test "$(bash install.sh --version)" = "3.3"
+          test "$(bash install.sh --version)" = "3.4"
           grep -Eq '^digest=[0-9a-f]{64}$' install.sh
           grep -Eq '^asset=[0-9]+$' install.sh
           curl -qfsSL --retry 4 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install.sh" | cmp - install.sh

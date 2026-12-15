@@ -48,6 +48,7 @@ echo TEST_OK
 set -eu
 read -r auth
 [[ "$auth" == 'header = "Authorization: Bearer github_pat_dummy"' ]]
+if [[ ${!#} == */contents/README.md && -n ${PROBE:-} ]]; then echo "$PROBE"; exit 0; fi
 if [[ -n ${FAIL_STAGE:-} ]]; then
   case "${!#}" in
     */assets/*) exit 22 ;;
@@ -107,3 +108,17 @@ exit 1
     assert child.exitstatus == 0
     assert (root/'missing').read_text() == 'NODE=demo\nRESTART=no\n'
     print('PTY update passed')
+    for code in ('200','404'):
+        config='NODE=demo\nTOKEN=github_pat_dummy\nRESTART=yes\n# preserve\n'
+        (root/'missing').write_text(config)
+        child=pexpect.spawn('/bin/bash',['-c',f'export PATH={d}:$PATH PROBE={code}; cat {d}/entry | bash -s -- update'],encoding='utf-8',timeout=5)
+        if code=='404':
+            child.expect_exact('下载令牌（')
+            assert child.waitnoecho(timeout=1)
+            child.sendline('github_pat_dummy')
+        child.expect_exact('UPDATE_OK')
+        assert 'github_pat_' not in child.before
+        child.expect(pexpect.EOF)
+        child.close()
+        assert child.exitstatus==0 and (root/'missing').read_text()==config
+        print('Reuse / fallback test passed',code)

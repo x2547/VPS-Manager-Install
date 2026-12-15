@@ -2,9 +2,9 @@
 set +x
 set -euo pipefail
 umask 077
-version=3.2
-asset=887317771
-digest=a0272638133d9cf69a7b85408cebaae94310cf6e481318d6d34980615d7c9e13
+version=3.3
+asset=887421524
+digest=7293c1856227fc23c20a45109007bc1546991c79b860d2ba46b55f42fa1aaa7e
 mode=${1:-install}
 case "$mode" in
   --version) echo "$version"; exit 0 ;;
@@ -175,10 +175,6 @@ elif [[ $mode == update ]]; then
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-read -t 60 -rsp '下载令牌（私有管理仓库 Contents 只读）: ' key </dev/tty
-echo
-[[ $key =~ ^github_pat_[A-Za-z0-9_]+$ ]] || { echo '需要 fine-grained PAT'; exit 1; }
-if [[ -e /etc/vps-manager-mfa/state.json || -e /etc/vps-manager-mfa/enrolled ]]; then auth download; fi
 dest="$tmp/package"
 url="https://api.github.com/repos/x2547/VPS-Manager/releases/assets/$asset"
 opts=(--proto '=https' --silent --show-error --fail --connect-timeout 15 --max-time 180 --retry 2)
@@ -189,12 +185,31 @@ github_request() {
 probe() {
   github_request -o /dev/null -w '%{http_code}' "https://api.github.com/$1" 2>/dev/null || true
 }
+reuse=no
+key=
+if [[ $mode == update ]]; then
+  key=$(sed -n 's/^TOKEN=//p' "$config")
+fi
+if [[ ! $key =~ ^github_pat_[A-Za-z0-9_]+$ ]]; then
+read -t 60 -rsp '下载令牌（私有管理仓库 Contents 只读）: ' key </dev/tty
+echo
+[[ $key =~ ^github_pat_[A-Za-z0-9_]+$ ]] || { echo '需要 fine-grained PAT'; exit 1; }
+else
+  reuse=yes
+fi
+if [[ -e /etc/vps-manager-mfa/state.json || -e /etc/vps-manager-mfa/enrolled ]]; then auth download; fi
+if [[ $reuse == yes && $(probe repos/x2547/VPS-Manager/contents/README.md) != 200 ]]; then
+  echo '现有令牌未通过读取检查，请单独输入下载令牌，不会修改配置。'
+read -t 60 -rsp '下载令牌（私有管理仓库 Contents 只读）: ' key </dev/tty
+echo
+[[ $key =~ ^github_pat_[A-Za-z0-9_]+$ ]] || { echo '需要 fine-grained PAT'; exit 1; }
+fi
 if ! redirect=$(github_request -H 'Accept: application/octet-stream' -w '%{redirect_url}' -o "$dest" "$url"); then
   repo='repos/x2547/VPS-Manager'
   identity=$(probe user)
   access=$(probe "$repo")
   contents=$(probe "$repo/contents/README.md")
-  release=$(probe "$repo/releases/tags/v3.2")
+  release=$(probe "$repo/releases/tags/v3.3")
   echo "诊断：身份=$identity 私有仓库=$access 文件=$contents 发布=$release"
   if [[ $identity == 401 || $access == 401 ]]; then
     echo '令牌无效、过期或已撤销。请核对新令牌。'
@@ -203,7 +218,7 @@ if ! redirect=$(github_request -H 'Accept: application/octet-stream' -w '%{redir
   elif [[ $access == 200 && $contents != 200 && $release != 200 ]]; then
     echo '可访问仓库，但读取文件和发布包失败。检查 Contents: Read-only 及 API 限流。'
   elif [[ $release == 200 ]]; then
-    echo '可访问发布页，附件下载失败。请改用浏览器下载私有 Release v3.2 的 install.sh。'
+    echo '可访问发布页，附件下载失败。请改用浏览器下载私有 Release v3.3 的 install.sh。'
   else
     echo '请检查网络、GitHub 访问限制和发布页。'
   fi

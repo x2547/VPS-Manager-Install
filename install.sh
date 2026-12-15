@@ -42,8 +42,31 @@ dest="$tmp/package"
 url="https://api.github.com/repos/x2547/VPS-Manager/releases/assets/$asset"
 opts=(--proto '=https' --silent --show-error --fail --connect-timeout 15 --max-time 180 --retry 2)
 # Authenticate only the first request. Never forward the PAT to the storage host.
-if ! redirect=$(printf 'Authorization: Bearer %s\n' "$key" | curl -q "${opts[@]}" -H @- -H 'Accept: application/octet-stream' -w '%{redirect_url}' -o "$dest" "$url"); then
-  echo '下载失败，请检查网络和私有管理仓库的 Contents 读取权限。'; exit 1
+github_request() {
+  printf 'header = "Authorization: Bearer %s"\n' "$key" | curl -q "${opts[@]}" -K - "$@"
+}
+probe() {
+  github_request -o /dev/null -w '%{http_code}' "https://api.github.com/$1" 2>/dev/null || true
+}
+if ! redirect=$(github_request -H 'Accept: application/octet-stream' -w '%{redirect_url}' -o "$dest" "$url"); then
+  repo='repos/x2547/VPS-Manager'
+  identity=$(probe user)
+  access=$(probe "$repo")
+  contents=$(probe "$repo/contents/README.md")
+  release=$(probe "$repo/releases/tags/v1.1")
+  echo "诊断：身份=$identity 私有仓库=$access 文件=$contents 发布=$release"
+  if [[ $identity == 401 || $access == 401 ]]; then
+    echo '令牌无效、过期或已撤销。请核对新令牌。'
+  elif [[ $access == 404 ]]; then
+    echo '当前令牌看不到私有管理仓库，请检查 Resource owner 和 Only select repositories 中的 VPS-Manager，勿选 VPS-Manager-Install。'
+  elif [[ $access == 200 && $contents != 200 && $release != 200 ]]; then
+    echo '可访问仓库，但读取文件和发布包失败。检查 Contents: Read-only 及 API 限流。'
+  elif [[ $release == 200 ]]; then
+    echo '可访问发布页，附件下载失败。请改用浏览器下载私有 Release v1.1 的 install.sh。'
+  else
+    echo '请检查网络、GitHub 访问限制和发布页。'
+  fi
+  exit 1
 fi
 if [[ -n $redirect ]]; then
   [[ $redirect == https://* ]] || exit 1

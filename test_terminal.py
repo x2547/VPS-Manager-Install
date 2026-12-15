@@ -25,7 +25,16 @@ echo TEST_OK
     mock.write_text('''#!/bin/bash
 set -eu
 read -r auth
-[[ "$auth" == "Authorization: Bearer github_pat_dummy" ]]
+[[ "$auth" == 'header = "Authorization: Bearer github_pat_dummy"' ]]
+if [[ -n ${FAIL_STAGE:-} ]]; then
+  case "${!#}" in
+    */assets/*) exit 22 ;;
+    */user) echo 200 ;;
+    */VPS-Manager) echo "$FAIL_STAGE" ;;
+    *) echo 404 ;;
+  esac
+  exit 0
+fi
 for arg do
   if [[ $arg == -o ]]; then cp "$(dirname "$0")/package" "$2"; exit 0; fi
   shift
@@ -49,3 +58,13 @@ exit 1
         child.close()
         assert child.exitstatus == 0
         print('PTY passed', 'separate' if separate else 'shared')
+    for code, expected in [('404','当前令牌看不到'),('200','可访问仓库，但读取文件')]:
+        child = pexpect.spawn('/bin/bash',['-c',f'export PATH={d}:$PATH FAIL_STAGE={code}; cat {d}/entry | bash'],encoding='utf-8',timeout=5)
+        child.expect_exact('下载令牌')
+        child.sendline('github_pat_dummy')
+        child.expect_exact(expected)
+        assert 'github_pat_' not in child.before
+        child.expect(pexpect.EOF)
+        child.close()
+        assert child.exitstatus == 1
+        print('404 diagnosis passed',code)

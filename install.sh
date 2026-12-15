@@ -12,11 +12,13 @@ case "$mode" in
   *) echo 'Usage: bash install.sh [install|update|uninstall|--version]'; exit 2 ;;
 esac
 [[ $EUID == 0 && -d /run/systemd/system ]] || { echo '请在使用 systemd 的 Linux 上以 root 运行'; exit 1; }
-exec </dev/tty
+# Bash may be reading this program from a pipe. Only prompts and the
+# verified child installer may consume terminal input.
+[[ -r /dev/tty ]] && (: </dev/tty) 2>/dev/null || { echo '需要交互式终端'; exit 1; }
 config=/etc/vps-manager.conf
 if [[ $mode == uninstall ]]; then
   [[ -f /etc/systemd/system/vps-manager.service ]] || { echo '未找到本机服务'; exit 1; }
-  read -rp '移除 VPS-Manager 服务、程序、令牌配置及其备份？输入 REMOVE 确认: ' answer
+  read -rp '移除 VPS-Manager 服务、程序、令牌配置及其备份？输入 REMOVE 确认: ' answer </dev/tty
   [[ $answer == REMOVE ]] || exit 1
   systemctl disable --now vps-manager.service
   rm -f /etc/systemd/system/vps-manager.service /usr/local/bin/vps-manager /etc/polkit-1/rules.d/49-vps-manager.rules "$config" "$config.bak"
@@ -33,7 +35,7 @@ elif [[ $mode == update ]]; then
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-read -rsp '下载令牌（私有管理仓库 Contents 只读）: ' key
+read -rsp '下载令牌（私有管理仓库 Contents 只读）: ' key </dev/tty
 echo
 [[ $key =~ ^github_pat_[A-Za-z0-9_]+$ ]] || { echo '需要 fine-grained PAT'; exit 1; }
 dest="$tmp/package"
@@ -50,11 +52,11 @@ fi
 printf '%s  %s\n' "$digest" "$dest" | sha256sum -c - || { echo '校验失败，停止安装'; exit 1; }
 if [[ $mode == update ]]; then
   unset key
-  bash "$dest" --update
+  bash "$dest" --update </dev/tty
 else
-  read -rsp '运行令牌（Issues 读写，直接回车沿用下载令牌）: ' runtime
+  read -rsp '运行令牌（Issues 读写，直接回车沿用下载令牌）: ' runtime </dev/tty
   echo
   runtime=${runtime:-$key}
   unset key
-  bash "$dest" --token-fd 3<<<"$runtime"
+  bash "$dest" --token-fd 3<<<"$runtime" </dev/tty
 fi

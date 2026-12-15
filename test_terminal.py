@@ -8,6 +8,7 @@ with tempfile.TemporaryDirectory() as d:
     root = Path(d)
     fixture = root / 'package'
     fixture.write_text('''set -eu
+if [[ $1 == --update ]]; then echo UPDATE_OK; exit 0; fi
 [[ $1 == --token-fd ]]
 read -r secret <&3
 read -rp 'node? ' node
@@ -68,3 +69,15 @@ exit 1
         child.close()
         assert child.exitstatus == 1
         print('404 diagnosis passed',code)
+    (root/'missing').write_text('NODE=demo\nRESTART=no\n')
+    child = pexpect.spawn('/bin/bash',['-c',f'export PATH={d}:$PATH; cat {d}/entry | bash -s -- update'],encoding='utf-8',timeout=5)
+    child.expect_exact('下载令牌')
+    assert child.waitnoecho(timeout=1)
+    child.sendline('github_pat_dummy')
+    child.expect_exact('UPDATE_OK')
+    assert 'github_pat_' not in child.before
+    child.expect(pexpect.EOF)
+    child.close()
+    assert child.exitstatus == 0
+    assert (root/'missing').read_text() == 'NODE=demo\nRESTART=no\n'
+    print('PTY update passed')

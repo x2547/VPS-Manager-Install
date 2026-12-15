@@ -2,9 +2,9 @@
 set +x
 set -euo pipefail
 umask 077
-version=2.1
-asset=883951302
-digest=3dcb83561cffd258daff6b68cb98129d6c336d2d53f9e503d763123f3e13d9ab
+version=3.0
+asset=884043863
+digest=052fb46502bef6df45b2860a42e28cbca4352f6e67eb1e82a45e60b217ab36a2
 mode=${1:-install}
 case "$mode" in
   --version) echo "$version"; exit 0 ;;
@@ -149,7 +149,11 @@ if [[ $mode == uninstall ]]; then
   [[ -f /etc/systemd/system/vps-manager.service ]] || { echo '未找到本机服务'; exit 1; }
   read -t 60 -rp '移除 VPS-Manager 服务、程序、令牌配置及其备份？输入 REMOVE 确认: ' answer </dev/tty
   [[ $answer == REMOVE ]] || exit 1
-  auth uninstall
+  if [[ -e /etc/vps-manager-mfa/state.json || -e /etc/vps-manager-mfa/enrolled ]]; then auth uninstall; fi
+  if [[ -f /etc/systemd/system/vps-manager-mobile.socket ]]; then
+    systemctl disable --now vps-manager-mobile.socket
+    rm -f /etc/systemd/system/vps-manager-mobile{.socket,@.service} /usr/local/lib/vps-manager/mobile.py
+  fi
   systemctl disable --now vps-manager.service
   if [[ -f /etc/systemd/system/vps-manager-health.timer ]]; then
     systemctl disable --now vps-manager-health.timer
@@ -174,7 +178,7 @@ trap 'rm -rf "$tmp"' EXIT
 read -t 60 -rsp '下载令牌（私有管理仓库 Contents 只读）: ' key </dev/tty
 echo
 [[ $key =~ ^github_pat_[A-Za-z0-9_]+$ ]] || { echo '需要 fine-grained PAT'; exit 1; }
-auth download
+if [[ -e /etc/vps-manager-mfa/state.json || -e /etc/vps-manager-mfa/enrolled ]]; then auth download; fi
 dest="$tmp/package"
 url="https://api.github.com/repos/x2547/VPS-Manager/releases/assets/$asset"
 opts=(--proto '=https' --silent --show-error --fail --connect-timeout 15 --max-time 180 --retry 2)
@@ -190,7 +194,7 @@ if ! redirect=$(github_request -H 'Accept: application/octet-stream' -w '%{redir
   identity=$(probe user)
   access=$(probe "$repo")
   contents=$(probe "$repo/contents/README.md")
-  release=$(probe "$repo/releases/tags/v2.1")
+  release=$(probe "$repo/releases/tags/v3.0")
   echo "诊断：身份=$identity 私有仓库=$access 文件=$contents 发布=$release"
   if [[ $identity == 401 || $access == 401 ]]; then
     echo '令牌无效、过期或已撤销。请核对新令牌。'
@@ -199,7 +203,7 @@ if ! redirect=$(github_request -H 'Accept: application/octet-stream' -w '%{redir
   elif [[ $access == 200 && $contents != 200 && $release != 200 ]]; then
     echo '可访问仓库，但读取文件和发布包失败。检查 Contents: Read-only 及 API 限流。'
   elif [[ $release == 200 ]]; then
-    echo '可访问发布页，附件下载失败。请改用浏览器下载私有 Release v2.1 的 install.sh。'
+    echo '可访问发布页，附件下载失败。请改用浏览器下载私有 Release v3.0 的 install.sh。'
   else
     echo '请检查网络、GitHub 访问限制和发布页。'
   fi

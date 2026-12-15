@@ -29,12 +29,11 @@ echo TEST_OK
         mac=hmac.new(base64.b32decode(seed),step.to_bytes(8,'big'),hashlib.sha1).digest()
         off=mac[-1]&15
         return '%06d'%((int.from_bytes(mac[off:off+4],'big')&0x7fffffff)%1000000)
-    def enroll(child):
+    def legacy(child):
         import shutil
         # Only the temporary fixture owns this state.
-        child.expect('一次性显示设置密钥 ([A-Z2-7]{32})')
-        seed=child.match.group(1)
-        child.expect_exact('新 6 位码')
+        seed='A'*32
+        child.expect_exact('6 位')
         assert child.waitnoecho(timeout=1)
         current=int(time.time())//30
         if int(time.time())%30>=29:
@@ -73,7 +72,6 @@ exit 1
             child.expect_exact(prompt)
             assert child.waitnoecho(timeout=1)
             child.sendline(value)
-            if prompt=='下载令牌':enroll(child)
         child.expect_exact('node? ')
         assert 'github_pat_' not in child.before
         child.sendline('demo')
@@ -86,19 +84,22 @@ exit 1
         child = pexpect.spawn('/bin/bash',['-c',f'export PATH={d}:$PATH FAIL_STAGE={code}; cat {d}/entry | bash'],encoding='utf-8',timeout=5)
         child.expect_exact('下载令牌')
         child.sendline('github_pat_dummy')
-        enroll(child)
         child.expect_exact(expected)
         assert 'github_pat_' not in child.before
         child.expect(pexpect.EOF)
         child.close()
         assert child.exitstatus == 1
         print('404 diagnosis passed',code)
+    (root/'auth').mkdir(mode=0o700)
+    state=root/'auth/state.json'
+    state.write_text(json.dumps(dict(secret='A'*32,used={},fail=0,last=-1,until=0)))
+    state.chmod(0o600)
     (root/'missing').write_text('NODE=demo\nRESTART=no\n')
     child = pexpect.spawn('/bin/bash',['-c',f'export PATH={d}:$PATH; cat {d}/entry | bash -s -- update'],encoding='utf-8',timeout=5)
     child.expect_exact('下载令牌')
     assert child.waitnoecho(timeout=1)
     child.sendline('github_pat_dummy')
-    enroll(child)
+    legacy(child)
     child.expect_exact('UPDATE_OK')
     assert 'github_pat_' not in child.before
     child.expect(pexpect.EOF)
